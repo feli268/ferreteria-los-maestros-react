@@ -4,9 +4,10 @@ import { request } from './http'
 
 const enc = encodeURIComponent
 
-/** Autenticación: POST /auth/login, POST /auth/registro, GET|PUT /auth/me */
+/** Autenticación: POST /auth/login, POST /auth/renovar, POST /auth/registro, GET|PUT /auth/me */
 export const authApi = {
   login: (email, password) => request('/auth/login', { method: 'POST', body: { email, password } }),
+  renovar: () => request('/auth/renovar', { method: 'POST' }),
   registro: (datos) => request('/auth/registro', { method: 'POST', body: datos }),
   yo: () => request('/auth/me'),
   actualizarPerfil: (datos) => request('/auth/me', { method: 'PUT', body: datos }),

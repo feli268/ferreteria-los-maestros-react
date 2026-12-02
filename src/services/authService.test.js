@@ -84,6 +84,44 @@ describe('authService (login contra el backend con JWT)', () => {
     expect(fakeCalls()).toHaveLength(0)
   })
 
+  it('renovarSesion llama a POST /auth/renovar con el token y amplía la expiración', async () => {
+    iniciarSesion('maria.rojas@gmail.com')
+    storage.set('session', { ...storage.get('session'), expiresAt: Date.now() + 60_000 }) // le queda 1 minuto
+    const usuario = await authService.renovarSesion()
+    expect(usuario.run).toBe('123456785')
+    expect(fakeCalls().at(-1)).toMatchObject({ method: 'POST', path: '/auth/renovar' })
+    expect(fakeCalls().at(-1).auth).toMatch(/^Bearer fake-jwt\./)
+    expect(authService.msParaVencer()).toBeGreaterThan(7 * 3_600_000) // el backend entrega 8 horas (28800 s)
+    expect(storage.get('session').token).toMatch(/^fake-jwt\./)
+  })
+
+  it('renovarSesion cierra la sesión si el backend responde 401 (usuario eliminado)', async () => {
+    iniciarSesion('maria.rojas@gmail.com')
+    fakeDb().users = fakeDb().users.filter((u) => u.run !== '123456785')
+    expect(await authService.renovarSesion()).toBeNull()
+    expect(authService.getSessionUser()).toBeNull()
+  })
+
+  it('renovarSesion mantiene la sesión si no hay conexión', async () => {
+    iniciarSesion('maria.rojas@gmail.com')
+    fakeDb().offline = true
+    expect((await authService.renovarSesion()).run).toBe('123456785')
+    expect(authService.getSessionUser()).not.toBeNull()
+  })
+
+  it('renovarSesion sin sesión no llama al backend', async () => {
+    expect(await authService.renovarSesion()).toBeNull()
+    expect(fakeCalls()).toHaveLength(0)
+  })
+
+  it('msParaVencer: 0 sin sesión o vencida, y el tiempo que queda si está vigente', () => {
+    expect(authService.msParaVencer()).toBe(0)
+    iniciarSesion('maria.rojas@gmail.com')
+    expect(authService.msParaVencer()).toBeGreaterThan(3_000_000) // iniciarSesion deja 1 hora
+    storage.set('session', { ...storage.get('session'), expiresAt: Date.now() - 1000 })
+    expect(authService.msParaVencer()).toBe(0)
+  })
+
   it('canAccessAdmin: solo Administrador y Vendedor', () => {
     expect(canAccessAdmin({ role: 'Administrador' })).toBe(true)
     expect(canAccessAdmin({ role: 'Vendedor' })).toBe(true)

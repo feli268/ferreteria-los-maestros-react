@@ -1,8 +1,8 @@
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { productRepository, userRepository } from '../data/db'
-import { fakeDb } from '../test/fakeBackend'
+import { fakeCalls, fakeDb } from '../test/fakeBackend'
 import { iniciarSesion } from '../test/session'
 import { AuthProvider, useAuth } from './AuthContext'
 import { CartProvider, useCart } from './CartContext'
@@ -213,6 +213,67 @@ describe('AuthContext', () => {
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.user).toBeNull())
     expect(localStorage.getItem('lm_session')).toBeNull()
+  })
+
+  describe('renovación automática del token', () => {
+    const renovaciones = () => fakeCalls().filter((c) => c.path === '/auth/renovar')
+    const vencimiento = () => JSON.parse(localStorage.getItem('lm_session')).expiresAt
+
+    it('si al token le quedan menos de 5 minutos, lo renueva apenas abre la app', async () => {
+      iniciarSesion('maria.rojas@gmail.com')
+      localStorage.setItem('lm_session', JSON.stringify({ ...JSON.parse(localStorage.getItem('lm_session')), expiresAt: Date.now() + 60_000 }))
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(renovaciones()).toHaveLength(1))
+      await waitFor(() => expect(vencimiento() - Date.now()).toBeGreaterThan(7 * 3_600_000))
+      expect(result.current.user.run).toBe('123456785')
+    })
+
+    it('si le queda más de 5 minutos, espera y no llama al backend todavía', async () => {
+      iniciarSesion('maria.rojas@gmail.com') // iniciarSesion deja 1 hora de vigencia
+      renderHook(() => useAuth(), { wrapper })
+      await act(async () => {})
+      expect(renovaciones()).toHaveLength(0)
+    })
+
+    it('renueva 5 minutos antes de vencer y vuelve a programar la siguiente renovación', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        iniciarSesion('maria.rojas@gmail.com') // vence en 60 min: la primera renovación es a los 55
+        renderHook(() => useAuth(), { wrapper })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(54 * 60_000)
+        })
+        expect(renovaciones()).toHaveLength(0)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2 * 60_000)
+        })
+        expect(renovaciones()).toHaveLength(1)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(8 * 3_600_000) // el token nuevo dura 8 h: se renueva otra vez antes de vencer
+        })
+        expect(renovaciones()).toHaveLength(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('si el token venció mientras el equipo dormía, al despertar cierra la sesión', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        iniciarSesion('maria.rojas@gmail.com')
+        const { result } = renderHook(() => useAuth(), { wrapper })
+        await act(async () => {}) // termina la confirmación con GET /auth/me
+        vi.setSystemTime(Date.now() + 2 * 3_600_000) // el reloj salta 2 horas sin que corra el temporizador
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(56 * 60_000)
+        })
+        expect(result.current.user).toBeNull()
+        expect(localStorage.getItem('lm_session')).toBeNull()
+        expect(renovaciones()).toHaveLength(0) // no se intenta renovar un token que ya venció
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('updateUser actualiza la sesión con los datos nuevos', async () => {

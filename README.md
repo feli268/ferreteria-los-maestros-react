@@ -76,7 +76,9 @@ consumir la API · Vitest + React Testing Library + user-event (pruebas) · `@vi
   el Cliente solo usa la tienda. El backend valida los mismos permisos con Spring Security, por lo que el frontend
   no es la única barrera.
 * **Sesión**: se guarda `{ token, user, expiresAt }` en `localStorage` (`lm_session`). Al abrir la aplicación se
-  confirma con `GET /auth/me`; si el token venció o el usuario ya no existe, se vuelve al login.
+  confirma con `GET /auth/me`; si el token venció o el usuario ya no existe, se vuelve al login. Mientras hay sesión,
+  el token se **renueva solo** con `POST /auth/renovar` cuando faltan 5 minutos para que venza (si no hay conexión,
+  reintenta cada minuto).
 * **Carga de datos** (`DataProvider`): carga el catálogo público y, según el rol, las órdenes y los usuarios.
   Mientras tanto se muestra “Cargando datos…”; si el servidor no responde, aparece un aviso con el botón **Reintentar**.
 

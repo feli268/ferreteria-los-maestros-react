@@ -7,6 +7,9 @@ import { authService, can, canAccessAdmin } from '../services/authService'
 
 const AuthContext = createContext(null)
 
+const MARGEN_RENOVACION_MS = 5 * 60 * 1000 // el token se renueva 5 minutos antes de vencer
+const REINTENTO_MS = 60 * 1000 // si no hay conexión al renovar, se reintenta cada minuto
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => authService.getSessionUser())
 
@@ -35,6 +38,32 @@ export function AuthProvider({ children }) {
       activo = false
     }
   }, [])
+
+  // Mientras haya sesión, el token se renueva solo poco antes de vencer (POST /auth/renovar),
+  // para que quien está comprando o administrando no sea sacado a mitad de su trabajo.
+  const correoSesion = user?.email
+  useEffect(() => {
+    if (!correoSesion) return undefined
+    let activo = true
+    let temporizador
+    const programar = (espera) => {
+      temporizador = setTimeout(async () => {
+        const renovado = await authService.renovarSesion()
+        if (!activo) return
+        if (!renovado) {
+          cerrarSesion() // el token venció o el backend lo rechazó: no queda sesión que renovar
+          return
+        }
+        setUser((previo) => (JSON.stringify(previo) === JSON.stringify(renovado) ? previo : renovado))
+        programar(Math.max(authService.msParaVencer() - MARGEN_RENOVACION_MS, REINTENTO_MS))
+      }, espera)
+    }
+    programar(Math.max(authService.msParaVencer() - MARGEN_RENOVACION_MS, 0))
+    return () => {
+      activo = false
+      clearTimeout(temporizador)
+    }
+  }, [correoSesion, cerrarSesion])
 
   const login = useCallback(async (email, password) => {
     const resultado = await authService.login(email, password)

@@ -184,6 +184,10 @@ function atender(method, ruta, body, usuario) {
       if (!u || u.password !== body.password) throw new Http(401, 'Correo o contraseña incorrectos.')
       return [200, { token: tokenDe(u), tokenType: 'Bearer', expiresIn: 28800, user: sinClave(u) }]
     }
+    if (partes[1] === 'renovar' && method === 'POST') {
+      exigir(usuario)
+      return [200, { token: tokenDe(usuario), tokenType: 'Bearer', expiresIn: 28800, user: sinClave(usuario) }]
+    }
     if (partes[1] === 'registro' && method === 'POST') {
       validarUsuario(body, { crear: true })
       const nuevo = aUsuario(body, 'Cliente')

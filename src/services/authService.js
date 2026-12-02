@@ -51,6 +51,39 @@ export const authService = {
     return session.user
   },
 
+  /** Milisegundos que le quedan al token guardado (0 si no hay sesión o ya venció). */
+  msParaVencer() {
+    const session = storage.get(SESSION_KEY)
+    if (!session?.token || !session.expiresAt) return 0
+    return Math.max(0, session.expiresAt - Date.now())
+  },
+
+  /**
+   * Renueva la sesión (POST /api/v1/auth/renovar): con el token vigente el backend entrega uno nuevo
+   * con la expiración reiniciada. Si el backend responde 401 la sesión se descarta; si no hay
+   * conexión se mantiene la actual y se vuelve a intentar más tarde.
+   * @returns {Promise<object|null>} el usuario de la sesión renovada, o null si ya no hay sesión
+   */
+  async renovarSesion() {
+    if (!authService.getSessionUser()) return null
+    try {
+      const respuesta = await authApi.renovar()
+      storage.set(SESSION_KEY, {
+        token: respuesta.token,
+        user: respuesta.user,
+        expiresAt: Date.now() + Number(respuesta.expiresIn ?? 0) * 1000,
+      })
+      return respuesta.user
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error
+      if (error.status === 401) {
+        authService.logout() // el token ya no sirve (venció o el usuario fue eliminado)
+        return null
+      }
+      return authService.getSessionUser() // sin conexión u otro error: se mantiene la sesión
+    }
+  },
+
   /** Guarda los datos actualizados del usuario (p. ej. tras editar su perfil). */
   setSessionUser(user) {
     const session = storage.get(SESSION_KEY)
